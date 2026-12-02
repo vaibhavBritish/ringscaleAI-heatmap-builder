@@ -325,18 +325,18 @@ export default function SettingsPage() {
 
                 <div className="max-w-xl p-6 rounded-xl border border-red-100 bg-red-50/30 dark:border-red-900/20 dark:bg-red-950/10 space-y-5">
                   {/* Ringscale credits (grid scans, ranks and business search) */}
-                  {settings.localfalcon_status && (
+                  {settings.ringscale_status && (
                     <div className="p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                         Ringscale Credits (scans &amp; business search)
                       </span>
-                      {!settings.localfalcon_status.configured ? (
-                        <p className="text-sm text-red-600">LOCALFALCON_API_KEY is not set. Scans will fail until it is configured.</p>
-                      ) : settings.localfalcon_status.error ? (
-                        <p className="text-sm text-red-600">Could not reach Ringscale: {settings.localfalcon_status.error}</p>
+                      {!settings.ringscale_status.configured ? (
+                        <p className="text-sm text-red-600">RINGSCALE_API_KEY is not set. Scans will fail until it is configured.</p>
+                      ) : settings.ringscale_status.error ? (
+                        <p className="text-sm text-red-600">Could not reach Ringscale: {settings.ringscale_status.error}</p>
                       ) : (
                         <p className="text-2xl font-bold text-slate-800 dark:text-slate-100">
-                          {Number(settings.localfalcon_status.credits?.total_usable_credits ?? settings.localfalcon_status.credits?.credit_package_remaining ?? 0).toLocaleString()}
+                          {Number(settings.ringscale_status.credits?.total_usable_credits ?? settings.ringscale_status.credits?.credit_package_remaining ?? 0).toLocaleString()}
                           <span className="text-sm font-medium text-slate-500"> usable credits</span>
                         </p>
                       )}

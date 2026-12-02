@@ -93,7 +93,6 @@ export default function Footer() {
           <div>
             <h4 className="font-extrabold text-[#11254A] mb-8 text-lg">Compare</h4>
             <ul className="space-y-4 text-[13px] font-bold text-[#526484]">
-              <li><Link href="/compare/local-falcon" className="hover:text-blue-600 transition-colors">vs Ringscale</Link></li>
               <li><Link href="/compare/local-viking" className="hover:text-blue-600 transition-colors">vs Local Viking</Link></li>
               <li><Link href="/compare/search-atlas" className="hover:text-blue-600 transition-colors">vs Search Atlas</Link></li>
               <li><Link href="/compare/brightlocal" className="hover:text-blue-600 transition-colors">vs BrightLocal</Link></li>

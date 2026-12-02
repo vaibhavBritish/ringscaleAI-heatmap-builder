@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getPlaceDetails, searchBusinessByText } from '@/lib/google-places'
-import { searchBusinessLocations } from '@/lib/localfalcon'
+import { searchBusinessLocations } from '@/lib/ringscale-api'
 import { normalizeGridSettings, isSupportedGridSize, gridSizeFromDensity } from '@/lib/grid-config'
 import { generateGrid, calculateAnalytics } from '@/lib/grid-utils'
 import { runScanJob, maybeRecoverProjectScans } from '@/lib/scan-engine'
@@ -432,7 +432,7 @@ async function handleRoute(request, props) {
       // Its name search is strict and can drop businesses Google finds (data.true_count > count),
       // so fall back to Google search. Both return Google place IDs, so scans still run on Ringscale.
       let results = []
-      let source = 'localfalcon'
+      let source = 'ringscale'
       try {
         results = await searchBusinessLocations(query, { proximity })
       } catch (lfErr) {
@@ -1345,7 +1345,10 @@ async function handleRoute(request, props) {
         projectScans
       }
 
-      if (redis && scanJob.status === 'completed') {
+      // Cache only once nothing in the project is still running: the response carries every
+      // keyword's status, and a cached "processing" kept the page saying "Scanning live".
+      const projectIdle = projectScans.every(s => !['queued', 'processing'].includes(s.status))
+      if (redis && scanJob.status === 'completed' && projectIdle) {
         try {
           // Random TTL between 15-30 minutes (900-1800 seconds)
           const randomTTL = Math.floor(Math.random() * 900) + 900
