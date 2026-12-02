@@ -160,8 +160,10 @@ const GoogleMap = memo(function GoogleMap({
       }
 
       const isSelected = markerData.selected // Usually the target business
-      
-      const label = isSelected ? {
+      // Grid pin with no result yet (preview, or still waiting on the scan)
+      const isPending = isPin && !hasRank && markerData.found == null
+
+      const label = isPending ? null : isSelected ? {
         text: 'B',
         color: '#ffffff',
         fontSize: '11px',
@@ -181,10 +183,10 @@ const GoogleMap = memo(function GoogleMap({
       const icon = isPin ? {
         path: SymbolPath.CIRCLE,
         fillColor: pinColor,
-        fillOpacity: 0.9,
-        strokeColor: '#ffffff',
-        strokeWeight: 1,
-        scale: 14
+        fillOpacity: isPending ? 0.35 : 0.9,
+        strokeColor: isPending ? '#3b82f6' : '#ffffff',
+        strokeWeight: isPending ? 2 : 1,
+        scale: isPending ? 10 : 14
       } : (isSelected ? {
         path: SymbolPath.CIRCLE,
         fillColor: '#ef4444', // Red 500

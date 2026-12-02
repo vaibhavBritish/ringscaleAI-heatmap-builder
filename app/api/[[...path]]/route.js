@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { searchBusinessByText, getPlaceDetails, searchKeywordAtPoint } from '@/lib/google-places'
+import { getPlaceDetails, searchBusinessByText } from '@/lib/google-places'
+import { searchBusinessLocations } from '@/lib/localfalcon'
+import { normalizeGridSettings, isSupportedGridSize, gridSizeFromDensity } from '@/lib/grid-config'
 import { generateGrid, calculateAnalytics } from '@/lib/grid-utils'
 import { runScanJob, maybeRecoverProjectScans } from '@/lib/scan-engine'
 import { createProjectOnce } from '@/lib/project-create'
@@ -409,7 +411,7 @@ async function handleRoute(request, props) {
 
     // ==================== GOOGLE API ROUTES ====================
 
-    // Search businesses
+    // Search businesses (Ringscale business search; route path kept for existing clients)
     if (route === '/google/search-business' && method === 'POST') {
       // RATE LIMIT: 10 searches per 60 seconds
       const limiter = await rateLimit(currentUser.id, 'search-business', 10, 60)
@@ -420,27 +422,28 @@ async function handleRoute(request, props) {
         }, { status: 429 }))
       }
       const body = await request.json()
-      const { query } = body
+      const { query, proximity } = body
 
       if (!query) {
         return handleCORS(NextResponse.json({ error: 'Query is required' }, { status: 400 }))
       }
 
-      const cacheKey = `google:search:business:${query.toLowerCase().trim()}`
-      if (redis) {
-        try {
-          const cached = await redis.get(cacheKey)
-          if (cached) return handleCORS(NextResponse.json({ results: JSON.parse(cached), cached: true }))
-        } catch (e) {}
+      // Ringscale first (cached 24h; each live search costs 2 Ringscale credits).
+      // Its name search is strict and can drop businesses Google finds (data.true_count > count),
+      // so fall back to Google search. Both return Google place IDs, so scans still run on Ringscale.
+      let results = []
+      let source = 'localfalcon'
+      try {
+        results = await searchBusinessLocations(query, { proximity })
+      } catch (lfErr) {
+        console.warn('[Business Search] Ringscale search failed:', lfErr.message)
       }
-
-      const results = await searchBusinessByText(query)
-
-      if (redis && results?.length > 0) {
-        try { await redis.set(cacheKey, JSON.stringify(results), 'EX', 86400) } catch (e) {}
+      if (!results.length) {
+        source = 'google'
+        results = await searchBusinessByText(proximity ? `${query} ${proximity}` : query)
       }
-
-      return handleCORS(NextResponse.json({ results }))
+      console.log(`[Business Search] "${query}" → ${results.length} result(s) from ${source === 'google' ? 'Google (Ringscale found none)' : 'Ringscale'}`)
+      return handleCORS(NextResponse.json({ results, source }))
     }
 
     // Get place details
@@ -578,7 +581,9 @@ async function handleRoute(request, props) {
       const businessName = body.businessName || body.name
       const placeId = body.placeId || body.businessId
       const coordinates = body.coordinates || { lat: body.latitude, lng: body.longitude }
-      const { address, primaryType, keywords = [], gridSettings } = body
+      const { address, primaryType, keywords = [] } = body
+      // Scans run on Ringscale square grids (3x3, 5x5, 7x7)
+      const gridSettings = body.gridSettings ? normalizeGridSettings(body.gridSettings) : null
 
       if (!businessName || !placeId) {
         return handleCORS(NextResponse.json({ error: 'Business name and place ID are required' }, { status: 400 }))
@@ -717,6 +722,7 @@ async function handleRoute(request, props) {
               keywordId: kwDoc.id,
               status: 'queued',
               processedPoints: 0,
+              gridSize: gridSettings?.gridSize || 5,
               totalPoints: gridSettings?.density || 25,
               searchRadiusMeters: calculatedRadiusMeters,
               createdAt: new Date()
@@ -1077,6 +1083,7 @@ async function handleRoute(request, props) {
 
       const idsToProcess = keywordIds || [keywordId]
       const scanJobs = []
+      const scanGridSize = isSupportedGridSize(gridSize) ? Number(gridSize) : gridSizeFromDensity(density)
 
       for (const id of idsToProcess) {
         const scanJob = await prisma.scanJob.create({
@@ -1085,11 +1092,11 @@ async function handleRoute(request, props) {
             projectId,
             keywordId: id,
             status: 'queued',
-            gridSize: parseInt(gridSize),
+            gridSize: scanGridSize,
             spacingMeters,
             searchRadiusMeters,
             processedPoints: 0,
-            totalPoints: density ? parseInt(density) : (parseInt(gridSize) * parseInt(gridSize) || 25),
+            totalPoints: scanGridSize * scanGridSize,
             createdAt: new Date()
           }
         })
@@ -1373,7 +1380,7 @@ async function handleRoute(request, props) {
         return handleCORS(NextResponse.json({ error: 'Project not found' }, { status: 404 }))
       }
 
-      const gridSettings = typeof project.gridSettings === 'string' ? JSON.parse(project.gridSettings) : project.gridSettings;
+      const gridSettings = normalizeGridSettings(typeof project.gridSettings === 'string' ? JSON.parse(project.gridSettings) : project.gridSettings);
       const rawRadius = gridSettings?.radius || 5;
       const unit = gridSettings?.unit || 'km';
       const searchRadiusMeters = unit === 'mi' ? Math.round(rawRadius * 1609.34) : Math.round(rawRadius * 1000);
@@ -1386,7 +1393,8 @@ async function handleRoute(request, props) {
           keywordId,
           status: 'queued',
           processedPoints: 0,
-          totalPoints: gridSettings?.density || 25,
+          gridSize: gridSettings.gridSize,
+          totalPoints: gridSettings.density,
           searchRadiusMeters,
           createdAt: new Date()
         }
