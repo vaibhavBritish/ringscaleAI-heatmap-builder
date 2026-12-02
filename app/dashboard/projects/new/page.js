@@ -298,9 +298,10 @@ export default function NewProjectPage() {
     let pollInterval
 
     if (scanning && activeScanJobId) {
-      pollInterval = setInterval(async () => {
+      let finished = false
+      const poll = async () => {
         // Skip polling if tab is hidden to save API requests
-        if (document.visibilityState !== 'visible') return
+        if (finished || document.visibilityState !== 'visible') return
 
         try {
           // Non-aggregate: only this scan's results, so pins fill in live as each point is checked
@@ -336,7 +337,8 @@ export default function NewProjectPage() {
           // --- Check completion ---
           // A scan is done when status is terminal OR all points processed
           const isDone = (s) => {
-            if (['completed', 'failed', 'cancelled'].includes(s.status)) return true
+            // 'none' = a keyword with no scan job, so nothing to wait for
+            if (['completed', 'failed', 'cancelled', 'none'].includes(s.status)) return true
             const total = s.totalPoints || 0
             const processed = s.processedPoints || 0
             return total > 0 && processed >= total
@@ -346,7 +348,8 @@ export default function NewProjectPage() {
             ? isDone(primaryJob) && allScans.every(isDone)
             : allScans.length > 0 && allScans.every(isDone)
 
-          if (allDone) {
+          if (allDone && !finished) {
+            finished = true
             setScanning(false)
             clearInterval(pollInterval)
 
@@ -372,7 +375,9 @@ export default function NewProjectPage() {
         } catch (error) {
           console.error('Polling error:', error)
         }
-      }, 2500)
+      }
+      poll()
+      pollInterval = setInterval(poll, 1000)
     }
 
     return () => {
@@ -657,7 +662,7 @@ export default function NewProjectPage() {
 
   const isAdmin = ['admin', 'superadmin'].includes(session?.user?.role)
   const estimatedLabel = scanning ? 'Estimated Time' : 'Estimated Cost'
-  const estimatedValue = scanning ? '~2 min' : (isAdmin ? '0 Credits (Admin Free)' : `${keywords.length * 100} Credits`)
+  const estimatedValue = scanning ? (scanProvider === 'ringscale-ondemand' ? '~10 sec' : '~2 min') : (isAdmin ? '0 Credits (Admin Free)' : `${keywords.length * 100} Credits`)
   const mapMarkers = useMemo(() => {
     return [
       ...(selectedBusiness ? [{ ...selectedBusiness, selected: true }] : searchResults),
@@ -720,7 +725,7 @@ export default function NewProjectPage() {
             const scannedCount = heatmapPins.filter(p => p.found != null).length
             // Standard Ringscale scans return the whole grid at once when finished;
             // only On-Demand mode fills pins in one by one
-            const isBatchScan = scanProvider === 'localfalcon' && scannedCount === 0
+            const isBatchScan = scanProvider === 'ringscale' && scannedCount === 0
             return (
               <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20">
                 <div className="flex items-center gap-2.5 bg-white/95 backdrop-blur-md rounded-full shadow-xl px-4 py-2 border border-blue-100 animate-in slide-in-from-bottom-5 duration-300">
@@ -740,6 +745,18 @@ export default function NewProjectPage() {
               </div>
             )
           })()}
+          {/* Finished scan status - Bottom Center */}
+          {!scanning && scanComplete && (
+            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20">
+              <div className="flex items-center gap-2.5 bg-white/95 backdrop-blur-md rounded-full shadow-xl px-4 py-2 border border-emerald-200 animate-in slide-in-from-bottom-5 duration-300">
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                <span className="text-xs font-bold text-slate-800">Scan complete</span>
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  {heatmapPins.filter(p => p.found != null).length}/{heatmapPins.length} pins
+                </span>
+              </div>
+            </div>
+          )}
         </main>
 
         {/* Left Sidebar (Now below map on mobile, Side on desktop) */}
