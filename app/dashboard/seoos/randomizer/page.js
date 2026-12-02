@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import GoogleMap from '@/components/GoogleMap'
 import { generateHeatmapGrid } from '@/lib/heatmap-utils'
+import { GRID_SIZE_OPTIONS, normalizeGridSettings } from '@/lib/grid-config'
 import { calculateAnalytics } from '@/lib/grid-utils'
 import { useCountry } from '@/hooks/use-country'
 
@@ -35,7 +36,8 @@ export default function AdminRandomizerPage() {
   const [creating, setCreating] = useState(false)
   
   // Heatmap Settings
-  const [gridShape, setGridShape] = useState('circle')
+  // Scans use square N×N grids only (matches Ringscale)
+  const [gridShape, setGridShape] = useState('square')
   const [gridDensity, setGridDensity] = useState(25)
   const [gridRadius, setGridRadius] = useState(1)
   const [gridUnit, setGridUnit] = useState('mi')
@@ -111,8 +113,9 @@ export default function AdminRandomizerPage() {
       setSearchQuery(proj.businessName)
       
       if (proj.gridSettings) {
-        setGridShape(proj.gridSettings.shape || 'circle')
-        setGridDensity(proj.gridSettings.density || 25)
+        const grid = normalizeGridSettings(proj.gridSettings)
+        setGridShape(grid.shape)
+        setGridDensity(grid.density)
         setGridRadius(proj.gridSettings.radius || 1)
         setGridUnit(proj.gridSettings.unit || 'mi')
         if (proj.gridSettings.isMock !== undefined) setIsMock(proj.gridSettings.isMock)
@@ -654,20 +657,12 @@ export default function AdminRandomizerPage() {
                 <div className="space-y-4">
                   <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Grid Settings</label>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] text-slate-400 font-bold uppercase">Shape</label>
-                      <select value={gridShape} onChange={(e) => setGridShape(e.target.value)} className="w-full h-9 rounded-lg border-slate-200 text-sm">
-                        <option value="circle">Circle</option>
-                        <option value="square">Square</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] text-slate-400 font-bold uppercase">Density</label>
+                    <div className="space-y-1.5 col-span-2">
+                      <label className="text-[10px] text-slate-400 font-bold uppercase">Grid Size</label>
                       <select value={gridDensity} onChange={(e) => setGridDensity(Number(e.target.value))} className="w-full h-9 rounded-lg border-slate-200 text-sm">
-                        <option value={20}>20 Pins</option>
-                        <option value={25}>25 Pins [Recommended]</option>
-                        <option value={30}>30 Pins</option>
-                        <option value={35}>35 Pins</option>
+                        {GRID_SIZE_OPTIONS.map(opt => (
+                          <option key={opt.size} value={opt.density}>{opt.label}</option>
+                        ))}
                       </select>
                     </div>
                   </div>

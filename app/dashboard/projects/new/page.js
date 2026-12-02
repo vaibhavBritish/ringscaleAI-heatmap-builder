@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import GoogleMap from '@/components/GoogleMap'
 import { generateHeatmapGrid } from '@/lib/heatmap-utils'
+import { GRID_SIZE_OPTIONS, normalizeGridSettings } from '@/lib/grid-config'
 import { calculateAnalytics } from '@/lib/grid-utils'
 import { useCountry } from '@/hooks/use-country'
 
@@ -35,7 +36,8 @@ export default function NewProjectPage() {
   const [creating, setCreating] = useState(false)
 
   // Heatmap Settings
-  const [gridShape, setGridShape] = useState('circle')
+  // Ringscale scans use square N×N grids only
+  const [gridShape, setGridShape] = useState('square')
   const [gridDensity, setGridDensity] = useState(25)
   const [gridRadius, setGridRadius] = useState(1)
   const [gridUnit, setGridUnit] = useState('mi')
@@ -53,7 +55,8 @@ export default function NewProjectPage() {
   // Scanning State
   const [scanning, setScanning] = useState(false)
   const [activeScanJobId, setActiveScanJobId] = useState(null)
-  const [scanProgress, setScanProgress] = useState(0)
+  const [scanComplete, setScanComplete] = useState(false)
+  const [scanProvider, setScanProvider] = useState(null)
   const [scanAnalytics, setScanAnalytics] = useState(null)
 
   // Auto-clamp radius when unit changes or session loads
@@ -189,8 +192,9 @@ export default function NewProjectPage() {
       setSearchQuery(proj.businessName)
 
       if (proj.gridSettings) {
-        setGridShape(proj.gridSettings.shape || 'circle')
-        setGridDensity(proj.gridSettings.density || 25)
+        const grid = normalizeGridSettings(proj.gridSettings)
+        setGridShape(grid.shape)
+        setGridDensity(grid.density)
         setGridRadius(proj.gridSettings.radius || 1)
         setGridUnit(proj.gridSettings.unit || 'mi')
       }
@@ -253,8 +257,9 @@ export default function NewProjectPage() {
               placeId: data.project.placeId || data.project.businessId
             })
             if (data.project.gridSettings) {
-              setGridShape(data.project.gridSettings.shape || 'circle')
-              setGridDensity(data.project.gridSettings.density || 25)
+              const grid = normalizeGridSettings(data.project.gridSettings)
+              setGridShape(grid.shape)
+              setGridDensity(grid.density)
               setGridRadius(data.project.gridSettings.radius || 1)
             }
           }
@@ -272,8 +277,8 @@ export default function NewProjectPage() {
           const radiusInKm = unit === 'mi' ? rawRadius * 1.60934 : rawRadius
           const pins = generateHeatmapGrid(
             { lat: Number(data.project.latitude), lng: Number(data.project.longitude) },
-            data.project.gridSettings?.shape || 'circle',
-            data.project.gridSettings?.density || 25,
+            'square',
+            normalizeGridSettings(data.project.gridSettings).density,
             radiusInKm
           )
           setHeatmapPins(pins)
@@ -298,28 +303,15 @@ export default function NewProjectPage() {
         if (document.visibilityState !== 'visible') return
 
         try {
-          const response = await fetch(`/api/scans/${activeScanJobId}/results?aggregate=true`)
+          // Non-aggregate: only this scan's results, so pins fill in live as each point is checked
+          // (aggregate mixes in older scans' best ranks and hides real-time progress)
+          const response = await fetch(`/api/scans/${activeScanJobId}/results`)
           if (!response.ok) throw new Error('Failed to fetch results')
 
           const data = await response.json()
-
-          // --- Progress calculation ---
-          // Primary: use the scanJob directly for most accurate live progress
           const primaryJob = data.scanJob
           const allScans = data.projectScans || []
-
-          // Merge: combine primary scan job + any sibling scans from projectScans
-          const allScansList = primaryJob
-            ? [primaryJob, ...allScans.filter(s => s.scanId !== primaryJob.id)]
-            : allScans
-
-          const totalProcessed = allScansList.reduce((sum, s) => sum + (s.processedPoints || 0), 0)
-          const totalPoints = allScansList.reduce((sum, s) => sum + (s.totalPoints || 0), 0)
-
-          if (totalPoints > 0) {
-            const progress = Math.min(99, Math.round((totalProcessed / totalPoints) * 100))
-            setScanProgress(progress)
-          }
+          if (primaryJob?.provider) setScanProvider(primaryJob.provider)
 
           // --- Update heatmap pins with live rank data ---
           if (data.results && data.results.length > 0) {
@@ -362,12 +354,15 @@ export default function NewProjectPage() {
             const anyCancelled = (primaryJob?.status === 'cancelled') || allScans.some(s => s.status === 'cancelled')
 
             if (!anyFailed && !anyCancelled) {
-              setScanProgress(100)
-              toast.success('All scans completed!')
+              setScanComplete(true)
               if (data.results) {
                 const analytics = calculateAnalytics(data.results)
                 setScanAnalytics(analytics)
               }
+              toast.success('Scan completed! Opening report...')
+              // Brief pause so the final map state is visible, then open the report
+              const reportScanId = activeScanJobId
+              setTimeout(() => router.push(`/dashboard/scans/${reportScanId}`), 1500)
             } else if (anyCancelled) {
               toast.success('Scans stopped')
             } else {
@@ -377,7 +372,7 @@ export default function NewProjectPage() {
         } catch (error) {
           console.error('Polling error:', error)
         }
-      }, 4000)
+      }, 2500)
     }
 
     return () => {
@@ -402,7 +397,8 @@ export default function NewProjectPage() {
   const handleReset = () => {
     setScanning(false)
     setActiveScanJobId(null)
-    setScanProgress(0)
+    setScanComplete(false)
+    setScanProvider(null)
     setScanAnalytics(null)
     setHeatmapPins([])
     // Optional: reset settings or keep them? User might want to tweak.
@@ -637,7 +633,8 @@ export default function NewProjectPage() {
         const firstScanId = data.scanJobIds[0]
         setActiveScanJobId(firstScanId)
         setScanning(true)
-        setScanProgress(0)
+        setScanComplete(false)
+        setScanProvider(null)
 
         // Persist scan ID in URL so a refresh doesn't lose state
         const url = new URL(window.location.href)
@@ -718,47 +715,31 @@ export default function NewProjectPage() {
             </button>
           </div>
 
-          {/* Scan Progress Overlay - Bottom Center */}
-          {scanning && (
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 w-[90%] max-w-md">
-              <div className="bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl p-5 border border-blue-100 animate-in slide-in-from-bottom-5 duration-300">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center shadow-inner">
-                      <Loader2 className="w-6 h-6 text-blue-600 animate-spin" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-slate-900 leading-tight">Scanning Grid...</h3>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        {heatmapPins.filter(p => 'found' in p).length > 0
-                          ? `${heatmapPins.filter(p => 'found' in p).length} of ${heatmapPins.length} pins scanned`
-                          : 'Processing all keywords'
-                        }
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-2xl font-black text-blue-600 tabular-nums">{scanProgress}%</span>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-bold text-slate-700">
-                    <span className="uppercase tracking-wider text-[10px] text-slate-500">Overall Progress</span>
-                  </div>
-                  <div className="h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                    <div
-                      className="h-full bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 transition-all duration-700 ease-out relative rounded-full"
-                      style={{ width: `${Math.max(scanProgress, 3)}%` }}
-                    >
-                      <div className="absolute inset-0 bg-white/20 animate-pulse rounded-full" />
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-center text-slate-400 font-medium pt-1">
-                    Please keep this window open until 100%
-                  </p>
+          {/* Live scan status - Bottom Center */}
+          {scanning && (() => {
+            const scannedCount = heatmapPins.filter(p => p.found != null).length
+            // Standard Ringscale scans return the whole grid at once when finished;
+            // only On-Demand mode fills pins in one by one
+            const isBatchScan = scanProvider === 'localfalcon' && scannedCount === 0
+            return (
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20">
+                <div className="flex items-center gap-2.5 bg-white/95 backdrop-blur-md rounded-full shadow-xl px-4 py-2 border border-blue-100 animate-in slide-in-from-bottom-5 duration-300">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600" />
+                  </span>
+                  <span className="text-xs font-bold text-slate-800">
+                    {isBatchScan ? 'Ringscale is scanning the grid…' : 'Scanning live'}
+                  </span>
+                  {scannedCount > 0 && (
+                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                      {scannedCount}/{heatmapPins.length} pins
+                    </span>
+                  )}
                 </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </main>
 
         {/* Left Sidebar (Now below map on mobile, Side on desktop) */}
@@ -1042,28 +1023,16 @@ export default function NewProjectPage() {
                   <div className="space-y-4">
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Map Grid</label>
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[10px] text-slate-400 font-bold uppercase">Shape</label>
-                        <select
-                          value={gridShape}
-                          onChange={(e) => setGridShape(e.target.value)}
-                          className="w-full h-9 rounded-lg border-slate-200 text-sm focus:ring-emerald-500"
-                        >
-                          <option value="circle">Circle</option>
-                          <option value="square">Square</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[10px] text-slate-400 font-bold uppercase">Density</label>
+                      <div className="space-y-1.5 col-span-2">
+                        <label className="text-[10px] text-slate-400 font-bold uppercase">Grid Size</label>
                         <select
                           value={gridDensity}
                           onChange={(e) => setGridDensity(Number(e.target.value))}
                           className="w-full h-9 rounded-lg border-slate-200 text-sm focus:ring-emerald-500"
                         >
-                          <option value={20}>20 Pins</option>
-                          <option value={25}>25 Pins [Recommended]</option>
-                          <option value={30}>30 Pins</option>
-                          <option value={35}>35 Pins</option>
+                          {GRID_SIZE_OPTIONS.map(opt => (
+                            <option key={opt.size} value={opt.density}>{opt.label}</option>
+                          ))}
                         </select>
                       </div>
                       <div className="space-y-1.5">
@@ -1132,7 +1101,7 @@ export default function NewProjectPage() {
                 {scanning ? 'Stop Scan' : 'Run Scan'}
               </Button>
             </div>
-            {activeScanJobId && scanProgress === 100 && (
+            {activeScanJobId && scanComplete && (
               <Button
                 asChild
                 variant="outline"

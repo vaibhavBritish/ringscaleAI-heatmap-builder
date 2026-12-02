@@ -92,6 +92,20 @@ export async function GET() {
             console.error("Failed to fetch google quota status:", quotaErr)
         }
 
+        let localFalconStatus = null
+        try {
+            const { getAccountInfo, isLocalFalconConfigured } = await import("@/lib/localfalcon")
+            if (isLocalFalconConfigured()) {
+                const account = await getAccountInfo()
+                localFalconStatus = { configured: true, credits: account?.credits || null }
+            } else {
+                localFalconStatus = { configured: false, credits: null }
+            }
+        } catch (lfErr) {
+            console.error("Failed to fetch Ringscale account:", lfErr.message)
+            localFalconStatus = { configured: true, credits: null, error: lfErr.message }
+        }
+
         const settingsMap = settings.reduce((acc, curr) => {
             acc[curr.key] = curr.value
             return acc
@@ -99,7 +113,8 @@ export async function GET() {
 
         return NextResponse.json({
             ...settingsMap,
-            google_quota_status: googleQuotaStatus
+            google_quota_status: googleQuotaStatus,
+            localfalcon_status: localFalconStatus
         })
     } catch (error) {
         console.error('Error fetching settings:', error)

@@ -1,5 +1,6 @@
 'use client'
 
+import { GRID_SIZE_OPTIONS } from '@/lib/grid-config'
 import { useEffect, useState, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -421,19 +422,18 @@ export default function ProjectDetailPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Grid Density / Pins</Label>
-                <Select value={String(scanConfig.density || '25')} onValueChange={(v) => {
-                  const d = parseInt(v)
-                  setScanConfig({...scanConfig, gridSize: String(Math.round(Math.sqrt(d))), density: d})
+                <Label>Grid Size</Label>
+                <Select value={String(scanConfig.gridSize || '5')} onValueChange={(v) => {
+                  const size = parseInt(v)
+                  setScanConfig({...scanConfig, gridSize: String(size), density: size * size})
                 }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="20">20 Pins</SelectItem>
-                    <SelectItem value="25">25 Pins [Recommended]</SelectItem>
-                    <SelectItem value="30">30 Pins</SelectItem>
-                    <SelectItem value="35">35 Pins</SelectItem>
+                    {GRID_SIZE_OPTIONS.map(opt => (
+                      <SelectItem key={opt.size} value={String(opt.size)}>{opt.label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

@@ -179,6 +179,9 @@ model ScanJob {
   completedAt        DateTime?
   heartbeatAt        DateTime? // Refreshed by the running worker; used to detect orphaned scans
   maxPoints          Int?      // Caps the grid (square). Automatic 15-day scans use 25 = 5x5 to save Google API calls
+  provider           String?   // 'localfalcon' | 'mock' (older jobs: Google Places, null)
+  externalReportKey  String?   // Ringscale report_key, saved as soon as the scan starts so restarts resume polling
+  externalReportUrl  String?   // Ringscale public report URL
 
   @@index([projectId])
   @@index([keywordId])

@@ -324,7 +324,26 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="max-w-xl p-6 rounded-xl border border-red-100 bg-red-50/30 dark:border-red-900/20 dark:bg-red-950/10 space-y-5">
-                  {/* Realtime Quota Status Card */}
+                  {/* Ringscale credits (grid scans, ranks and business search) */}
+                  {settings.localfalcon_status && (
+                    <div className="p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Ringscale Credits (scans &amp; business search)
+                      </span>
+                      {!settings.localfalcon_status.configured ? (
+                        <p className="text-sm text-red-600">LOCALFALCON_API_KEY is not set. Scans will fail until it is configured.</p>
+                      ) : settings.localfalcon_status.error ? (
+                        <p className="text-sm text-red-600">Could not reach Ringscale: {settings.localfalcon_status.error}</p>
+                      ) : (
+                        <p className="text-2xl font-bold text-slate-800 dark:text-slate-100">
+                          {Number(settings.localfalcon_status.credits?.total_usable_credits ?? settings.localfalcon_status.credits?.credit_package_remaining ?? 0).toLocaleString()}
+                          <span className="text-sm font-medium text-slate-500"> usable credits</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Realtime Quota Status Card (Google Places is still used for audit place details) */}
                   {settings.google_quota_status && (
                     <div className="p-4 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
                       <div className="flex items-center justify-between">
