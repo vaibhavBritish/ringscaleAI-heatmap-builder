@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { getCitationProjects } from '@/lib/citation-access';
+import { getRegionDirectoryWhere } from '@/lib/citation-region';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,7 @@ export async function GET() {
     const projectIds = projects.map(p => p.id);
     const ownerIds = [...new Set(projects.map(p => p.userId))];
 
+    const directoryWhere = await getRegionDirectoryWhere();
     const [owners, profiles, submissions, totalDirectories] = await Promise.all([
       prisma.user.findMany({
         where: { id: { in: ownerIds } },
@@ -29,7 +31,7 @@ export async function GET() {
         where: { projectId: { in: projectIds } },
         select: { projectId: true, status: true, backlinkFound: true },
       }),
-      prisma.citationDirectory.count({ where: { NOT: { isActive: false } } }),
+      prisma.citationDirectory.count({ where: directoryWhere }),
     ]);
 
     const ownerById = Object.fromEntries(owners.map(o => [o.id, o]));

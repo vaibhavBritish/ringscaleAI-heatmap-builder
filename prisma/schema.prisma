@@ -125,7 +125,7 @@ model CitationDirectory {
   requiresManual   Boolean  @default(true)
   supportsBacklink Boolean  @default(true)
   domainAuthority  Int?
-  country          String   @default("global")   // "India" | "global"
+  country          String   @default("global")   // "India" | "USA" | "Canada" | "global"
   isActive         Boolean  @default(true)
   createdAt        DateTime @default(now())
   @@map("citation_directories")

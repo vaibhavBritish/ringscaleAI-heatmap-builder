@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import * as cheerio from 'cheerio';
 import { authOptions } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { getRegionDirectoryWhere } from '@/lib/citation-region';
 import { resolveCitationProject, getProjectIdParam, findCitationProfile, upsertCitationSubmission } from '@/lib/citation-access';
 import { getSecret } from '@/lib/secrets';
 import { searchGoogleResults } from '@/lib/serp';
@@ -188,7 +189,7 @@ export async function POST(request) {
     }
 
     const directories = await prisma.citationDirectory.findMany({
-      where: { NOT: { isActive: false } },
+      where: await getRegionDirectoryWhere(),
       orderBy: [{ domainAuthority: 'desc' }, { name: 'asc' }],
     });
 
