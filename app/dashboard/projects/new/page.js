@@ -36,7 +36,7 @@ export default function NewProjectPage() {
   const [creating, setCreating] = useState(false)
 
   // Heatmap Settings
-  // Ringscale scans use square N×N grids only
+  // Scans use square N×N grids only
   const [gridShape, setGridShape] = useState('square')
   const [gridDensity, setGridDensity] = useState(25)
   const [gridRadius, setGridRadius] = useState(1)
@@ -662,7 +662,7 @@ export default function NewProjectPage() {
 
   const isAdmin = ['admin', 'superadmin'].includes(session?.user?.role)
   const estimatedLabel = scanning ? 'Estimated Time' : 'Estimated Cost'
-  const estimatedValue = scanning ? (scanProvider === 'ringscale-ondemand' ? '~10 sec' : '~2 min') : (isAdmin ? '0 Credits (Admin Free)' : `${keywords.length * 100} Credits`)
+  const estimatedValue = scanning ? (scanProvider === 'ringscale' ? '~2 min' : scanProvider === 'ringscale-ondemand' ? '~10 sec' : '~30 sec') : (isAdmin ? '0 Credits (Admin Free)' : `${keywords.length * 100} Credits`)
   const mapMarkers = useMemo(() => {
     return [
       ...(selectedBusiness ? [{ ...selectedBusiness, selected: true }] : searchResults),

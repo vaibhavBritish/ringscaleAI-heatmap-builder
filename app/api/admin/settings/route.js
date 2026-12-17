@@ -94,8 +94,11 @@ export async function GET() {
 
         let ringscaleStatus = null
         try {
-            const { getAccountInfo, isRingscaleConfigured } = await import("@/lib/ringscale-api")
-            if (isRingscaleConfigured()) {
+            const { getAccountInfo, isRingscaleConfigured, getScanProvider } = await import("@/lib/ringscale-api")
+            // Only shown while scans run on Ringscale (SCAN_PROVIDER=ringscale)
+            if (getScanProvider() !== 'ringscale') {
+                ringscaleStatus = null
+            } else if (isRingscaleConfigured()) {
                 const account = await getAccountInfo()
                 ringscaleStatus = { configured: true, credits: account?.credits || null }
             } else {
