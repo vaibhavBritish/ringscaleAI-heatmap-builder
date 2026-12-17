@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getPlaceDetails, searchBusinessByText } from '@/lib/google-places'
-import { searchBusinessLocations } from '@/lib/ringscale-api'
+import { searchBusinessLocations, getScanProvider } from '@/lib/ringscale-api'
 import { normalizeGridSettings, isSupportedGridSize, gridSizeFromDensity } from '@/lib/grid-config'
 import { generateGrid, calculateAnalytics } from '@/lib/grid-utils'
 import { runScanJob, maybeRecoverProjectScans } from '@/lib/scan-engine'
@@ -411,7 +411,7 @@ async function handleRoute(request, props) {
 
     // ==================== GOOGLE API ROUTES ====================
 
-    // Search businesses (Ringscale business search; route path kept for existing clients)
+    // Search businesses (Google Places, or Ringscale when SCAN_PROVIDER=ringscale)
     if (route === '/google/search-business' && method === 'POST') {
       // RATE LIMIT: 10 searches per 60 seconds
       const limiter = await rateLimit(currentUser.id, 'search-business', 10, 60)
@@ -428,21 +428,23 @@ async function handleRoute(request, props) {
         return handleCORS(NextResponse.json({ error: 'Query is required' }, { status: 400 }))
       }
 
-      // Ringscale first (cached 24h; each live search costs 2 Ringscale credits).
-      // Its name search is strict and can drop businesses Google finds (data.true_count > count),
-      // so fall back to Google search. Both return Google place IDs, so scans still run on Ringscale.
+      // With SCAN_PROVIDER=ringscale, Ringscale goes first (cached 24h; 2 Ringscale credits
+      // per live search). Its name search is strict, so Google is always the fallback.
+      // Both return Google place IDs.
       let results = []
       let source = 'ringscale'
-      try {
-        results = await searchBusinessLocations(query, { proximity })
-      } catch (lfErr) {
-        console.warn('[Business Search] Ringscale search failed:', lfErr.message)
+      if (getScanProvider() === 'ringscale') {
+        try {
+          results = await searchBusinessLocations(query, { proximity })
+        } catch (lfErr) {
+          console.warn('[Business Search] Ringscale search failed:', lfErr.message)
+        }
       }
       if (!results.length) {
         source = 'google'
         results = await searchBusinessByText(proximity ? `${query} ${proximity}` : query)
       }
-      console.log(`[Business Search] "${query}" → ${results.length} result(s) from ${source === 'google' ? 'Google (Ringscale found none)' : 'Ringscale'}`)
+      console.log(`[Business Search] "${query}" → ${results.length} result(s) from ${source === 'google' ? 'Google' : 'Ringscale'}`)
       return handleCORS(NextResponse.json({ results, source }))
     }
 
@@ -582,7 +584,7 @@ async function handleRoute(request, props) {
       const placeId = body.placeId || body.businessId
       const coordinates = body.coordinates || { lat: body.latitude, lng: body.longitude }
       const { address, primaryType, keywords = [] } = body
-      // Scans run on Ringscale square grids (3x3, 5x5, 7x7)
+      // Scans run on square grids (2x2, 3x3, 5x5)
       const gridSettings = body.gridSettings ? normalizeGridSettings(body.gridSettings) : null
 
       if (!businessName || !placeId) {
